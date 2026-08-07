@@ -98,6 +98,31 @@ Additional output fields when `--send` is used:
 - `prompt_response` — OpenAI response (includes `raw`, `error`, and full response payload)
 - `meta_prompt_response` — same for `meta_prompt` when `--field meta_prompt` or `--field both`
 
+## FAIL_TO_PASS coverage annotation
+
+Annotate whether each instance's `problem_statement` covers the behavior its
+FAIL_TO_PASS tests require. Render-only (inspect prompts):
+
+```bash
+python3 scripts/annotate_test_coverage.py \
+  --input SWE-rebench-V2-python-annotated.jsonl \
+  --output SWE-rebench-V2-python-annotated-test-coverage.jsonl \
+  --n-limit 5
+```
+
+Send to an OpenAI-compatible API and store verdicts:
+
+```bash
+python3 scripts/annotate_test_coverage.py \
+  --input SWE-rebench-V2-python-annotated.jsonl \
+  --output SWE-rebench-V2-python-annotated-test-coverage.jsonl \
+  --send --model <model> --api-base <url> --api-key <key> \
+  --max-workers 50
+```
+
+Each output row gains a `test_coverage` object:
+`{ "coverage": "covered|partially_covered|not_covered|null", "uncovered_requirements": [...], "reasoning": ..., "confidence": ..., "error": null }`.
+
 ## Build base Docker images
 
 Use the prebuilt Dockerfiles under `base_dockerfiles/`:
