@@ -78,3 +78,41 @@ def test_render_template_stringifies_list_field():
     vars_ = atc.get_template_vars(text)
     out = atc.render_template([{"FAIL_TO_PASS": ["t1", "t2"]}], text, vars_)
     assert "t1" in out[0] and "t2" in out[0]
+
+
+def test_load_done_keys_missing_file(tmp_path):
+    assert atc.load_done_keys(tmp_path / "nope.jsonl", "instance_id") == set()
+
+
+def test_load_done_keys_reads_existing(tmp_path):
+    p = tmp_path / "out.jsonl"
+    atc.write_jsonl(p, [{"instance_id": "a"}, {"instance_id": "b"}])
+    assert atc.load_done_keys(p, "instance_id") == {"a", "b"}
+
+
+def test_load_done_keys_skips_rows_without_key(tmp_path):
+    p = tmp_path / "out.jsonl"
+    atc.write_jsonl(p, [{"instance_id": "a"}, {"other": 1}])
+    assert atc.load_done_keys(p, "instance_id") == {"a"}
+
+
+def test_append_jsonl_creates_and_appends(tmp_path):
+    p = tmp_path / "out.jsonl"
+    atc.append_jsonl(p, {"instance_id": "a", "n": 1})
+    atc.append_jsonl(p, {"instance_id": "b", "n": 2})
+    assert atc.read_jsonl(p) == [
+        {"instance_id": "a", "n": 1},
+        {"instance_id": "b", "n": 2},
+    ]
+
+
+def test_pending_rows_filters_done():
+    rows = [{"instance_id": "a"}, {"instance_id": "b"}, {"instance_id": "c"}]
+    pending = atc.pending_rows(rows, {"b"}, "instance_id")
+    assert [r["instance_id"] for r in pending] == ["a", "c"]
+
+
+def test_pending_rows_keeps_rows_missing_key():
+    rows = [{"instance_id": "a"}, {"other": 1}]
+    pending = atc.pending_rows(rows, {"a"}, "instance_id")
+    assert pending == [{"other": 1}]

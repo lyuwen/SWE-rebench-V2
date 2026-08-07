@@ -74,6 +74,26 @@ def write_jsonl(path, rows) -> None:
             fh.write("\n")
 
 
+def append_jsonl(path, row) -> None:
+    with open(path, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(row, ensure_ascii=False))
+        fh.write("\n")
+
+
+def load_done_keys(path, key: str) -> set:
+    done: set = set()
+    if not Path(path).exists():
+        return done
+    for row in read_jsonl(path):
+        if key in row:
+            done.add(row[key])
+    return done
+
+
+def pending_rows(rows: list, done_keys: set, key: str) -> list:
+    return [row for row in rows if row.get(key) not in done_keys]
+
+
 def get_template_vars(template_text: str) -> set:
     return set(meta.find_undeclared_variables(Environment().parse(template_text)))
 
@@ -100,6 +120,7 @@ def render_progress(done: int, total: int, bar_width: int = 30) -> str:
     return f"\rProgress: {done}/{total} [{bar}]"
 
 
+ROW_KEY = "instance_id"
 DEFAULT_INPUT = "SWE-rebench-V2-python-annotated.jsonl"
 DEFAULT_OUTPUT = "SWE-rebench-V2-python-annotated-test-coverage.jsonl"
 DEFAULT_PROMPT_TEMPLATE = "prompts/annotations/test_coverage.j2"
@@ -143,9 +164,8 @@ def main() -> int:
     if args.n_limit is not None:
         rows = rows[: args.n_limit]
 
-    prompts = render_template(rows, template_text, template_vars)
-
     if not args.send:
+        prompts = render_template(rows, template_text, template_vars)
         write_jsonl(args.output, rows)
         sys.stderr.write(f"Rendered {len(rows)} prompts (no --send); wrote {args.output}\n")
         return 0
@@ -154,11 +174,18 @@ def main() -> int:
         if not getattr(args, name):
             raise ValueError(f"--{name.replace('_', '-')} is required when --send is set.")
 
+    done_keys = load_done_keys(args.output, ROW_KEY)
+    todo = pending_rows(rows, done_keys, ROW_KEY)
+    skipped = len(rows) - len(todo)
+    if skipped:
+        sys.stderr.write(f"Resuming: {skipped} row(s) already in {args.output}, {len(todo)} to do\n")
+
+    prompts = render_template(todo, template_text, template_vars)
+
     from openai import OpenAI
 
     client = OpenAI(api_key=args.api_key, base_url=args.api_base)
 
-    verdicts: dict = {}
     total = len(prompts)
     completed = 0
     with ThreadPoolExecutor(max_workers=args.max_workers) as executor:
@@ -169,23 +196,22 @@ def main() -> int:
         for future in as_completed(futures):
             idx = futures[future]
             try:
-                verdicts[idx] = parse_verdict(future.result())
+                verdict = parse_verdict(future.result())
             except Exception as exc:  # noqa: BLE001 - record, never abort
-                verdicts[idx] = {
+                verdict = {
                     "coverage": None,
                     "uncovered_requirements": [],
                     "reasoning": "",
                     "confidence": None,
                     "error": f"request failed: {exc}",
                 }
+            append_jsonl(args.output, merge_row(todo[idx], verdict))
             completed += 1
             sys.stderr.write(render_progress(completed, total))
             sys.stderr.flush()
     if total:
         sys.stderr.write("\n")
 
-    out_rows = [merge_row(row, verdicts[idx]) for idx, row in enumerate(rows)]
-    write_jsonl(args.output, out_rows)
     return 0
 
 
