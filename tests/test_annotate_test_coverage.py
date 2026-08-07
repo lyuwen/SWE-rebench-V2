@@ -49,3 +49,32 @@ def test_merge_row_does_not_mutate():
     assert merged["test_coverage"] == verdict
     assert merged["instance_id"] == "x"
     assert "test_coverage" not in row
+
+
+def test_read_write_jsonl_roundtrip(tmp_path):
+    p = tmp_path / "in.jsonl"
+    rows = [{"instance_id": "a", "n": 1}, {"instance_id": "b", "n": 2}]
+    atc.write_jsonl(p, rows)
+    assert atc.read_jsonl(p) == rows
+
+
+def test_get_template_vars():
+    text = "repo={{ repo }} ps={{ problem_statement }}"
+    assert atc.get_template_vars(text) == {"repo", "problem_statement"}
+
+
+def test_render_template_missing_field_raises():
+    text = "{{ repo }} {{ problem_statement }}"
+    vars_ = atc.get_template_vars(text)
+    try:
+        atc.render_template([{"repo": "r"}], text, vars_)
+        assert False, "expected KeyError"
+    except KeyError as exc:
+        assert "problem_statement" in str(exc)
+
+
+def test_render_template_stringifies_list_field():
+    text = "{{ FAIL_TO_PASS }}"
+    vars_ = atc.get_template_vars(text)
+    out = atc.render_template([{"FAIL_TO_PASS": ["t1", "t2"]}], text, vars_)
+    assert "t1" in out[0] and "t2" in out[0]
