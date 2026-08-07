@@ -1,0 +1,62 @@
+You are auditing a software-engineering task for solvability.
+
+## Context
+An agent will be given only the ISSUE_TEXT (problem statement) and asked to
+produce a patch. Its patch is accepted only if every FAIL_TO_PASS test passes.
+Your job is to judge whether the ISSUE_TEXT contains (or lets a competent
+engineer reasonably infer) everything the FAIL_TO_PASS tests require.
+
+## Decision Process
+1. From the TEST_PATCH and FAIL_TO_PASS list, extract the concrete requirements
+   the tests assert: exact error/message strings, specific return values or
+   output formats, new API names and signatures, and edge cases.
+2. For each requirement, decide whether the ISSUE_TEXT states it or a competent
+   engineer could reasonably infer it from the ISSUE_TEXT alone (NOT from the
+   golden patch).
+3. A requirement is "uncovered" if passing the test depends on a detail that is
+   neither stated nor reasonably inferable from the ISSUE_TEXT — e.g. an exact
+   error string, a specific method/attribute name, or a magic output value that
+   only appears in the golden patch or the tests.
+
+## Labels
+- "covered": all tested requirements are stated or clearly inferable.
+- "partially_covered": the core intent is present but some tested requirements
+  (specific strings, names, values, edge cases) are not stated or inferable.
+- "not_covered": the ISSUE_TEXT does not convey what the tests require; a
+  solver working from it alone could not pass the FAIL_TO_PASS tests.
+
+## Output (JSON only, no prose outside the JSON)
+```json
+{
+  "reasoning": "3-5 sentences: what the tests require, and what the statement does or does not convey",
+  "coverage": "covered | partially_covered | not_covered",
+  "uncovered_requirements": ["specific things the tests demand but the statement omits; empty list if covered"],
+  "confidence": 0.0
+}
+```
+
+---
+
+## Inputs
+
+**REPO**: {{ repo }}
+
+**ISSUE_TEXT**:
+```
+{{ problem_statement }}
+```
+
+**FAIL_TO_PASS**:
+```
+{{ FAIL_TO_PASS }}
+```
+
+**TEST_PATCH**:
+```
+{{ test_patch }}
+```
+
+**GOLDEN PATCH** (reference only — do NOT treat its details as part of the ISSUE_TEXT):
+```
+{{ patch }}
+```
