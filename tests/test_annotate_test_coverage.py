@@ -116,3 +116,50 @@ def test_pending_rows_keeps_rows_missing_key():
     rows = [{"instance_id": "a"}, {"other": 1}]
     pending = atc.pending_rows(rows, {"a"}, "instance_id")
     assert pending == [{"other": 1}]
+
+
+def _tc(coverage, error=None):
+    return {"test_coverage": {"coverage": coverage, "error": error}}
+
+
+def test_is_successful_verdict():
+    assert atc.is_successful_verdict({"instance_id": "a", **_tc("covered")})
+    assert atc.is_successful_verdict({"instance_id": "a", **_tc("not_covered")})
+    assert not atc.is_successful_verdict({"instance_id": "a", **_tc(None, "boom")})
+    assert not atc.is_successful_verdict({"instance_id": "a", **_tc("covered", "boom")})
+    assert not atc.is_successful_verdict({"instance_id": "a"})
+
+
+def test_load_done_keys_default_is_presence_based(tmp_path):
+    p = tmp_path / "out.jsonl"
+    atc.write_jsonl(p, [{"instance_id": "a"}, {"instance_id": "b"}])
+    assert atc.load_done_keys(p, "instance_id") == {"a", "b"}
+
+
+def test_load_done_keys_predicate_excludes_errored(tmp_path):
+    p = tmp_path / "out.jsonl"
+    atc.write_jsonl(p, [
+        {"instance_id": "a", **_tc("covered")},
+        {"instance_id": "b", **_tc(None, "JSON decode error")},
+    ])
+    done = atc.load_done_keys(p, "instance_id", predicate=atc.is_successful_verdict)
+    assert done == {"a"}
+
+
+def test_dedupe_rows_keeps_last_per_key():
+    rows = [
+        {"instance_id": "a", **_tc(None, "boom")},
+        {"instance_id": "b", **_tc("covered")},
+        {"instance_id": "a", **_tc("not_covered")},
+    ]
+    out = atc.dedupe_rows(rows, "instance_id")
+    assert [r["instance_id"] for r in out] == ["b", "a"]
+    by_id = {r["instance_id"]: r for r in out}
+    assert by_id["a"]["test_coverage"]["coverage"] == "not_covered"
+    assert by_id["a"]["test_coverage"]["error"] is None
+
+
+def test_dedupe_rows_keeps_rows_missing_key():
+    rows = [{"other": 1}, {"instance_id": "a"}, {"other": 2}]
+    out = atc.dedupe_rows(rows, "instance_id")
+    assert out == [{"other": 1}, {"instance_id": "a"}, {"other": 2}]

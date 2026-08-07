@@ -123,6 +123,22 @@ python3 scripts/annotate_test_coverage.py \
 Each output row gains a `test_coverage` object:
 `{ "coverage": "covered|partially_covered|not_covered|null", "uncovered_requirements": [...], "reasoning": ..., "confidence": ..., "error": null }`.
 
+Verdicts are appended as each request completes, so an interrupted `--send`
+run keeps its progress. Re-running the same command resumes: rows with a
+**successful** verdict already in the output are skipped, while rows whose
+prior verdict recorded an `error` (e.g. a JSON decode failure) are retried. A
+retry appends a fresh row, so the output can briefly hold two rows for one
+`instance_id`. Collapse to the last row per instance with:
+
+```bash
+python3 scripts/annotate_test_coverage.py \
+  --output SWE-rebench-V2-python-annotated-test-coverage.jsonl \
+  --dedupe
+```
+
+Note: `--send` never truncates the output file. To force a clean re-annotation
+from scratch, delete the output file first.
+
 ## Build base Docker images
 
 Use the prebuilt Dockerfiles under `base_dockerfiles/`:

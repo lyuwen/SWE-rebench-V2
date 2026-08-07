@@ -80,14 +80,34 @@ def append_jsonl(path, row) -> None:
         fh.write("\n")
 
 
-def load_done_keys(path, key: str) -> set:
+def is_successful_verdict(row: dict) -> bool:
+    verdict = row.get("test_coverage")
+    if not isinstance(verdict, dict):
+        return False
+    return verdict.get("error") is None and verdict.get("coverage") is not None
+
+
+def load_done_keys(path, key: str, predicate=None) -> set:
     done: set = set()
     if not Path(path).exists():
         return done
     for row in read_jsonl(path):
-        if key in row:
+        if key in row and (predicate is None or predicate(row)):
             done.add(row[key])
     return done
+
+
+def dedupe_rows(rows: list, key: str) -> list:
+    """Keep the last occurrence of each keyed row; rows missing the key pass through."""
+    last_index: dict = {}
+    for idx, row in enumerate(rows):
+        if key in row:
+            last_index[row[key]] = idx
+    result = []
+    for idx, row in enumerate(rows):
+        if key not in row or last_index[row[key]] == idx:
+            result.append(row)
+    return result
 
 
 def pending_rows(rows: list, done_keys: set, key: str) -> list:
@@ -155,7 +175,24 @@ def main() -> int:
     parser.add_argument("--api-key")
     parser.add_argument("--max-workers", type=int, default=50)
     parser.add_argument("--n-limit", type=int, default=None)
+    parser.add_argument(
+        "--dedupe",
+        action="store_true",
+        help="Collapse the output file to the last row per instance_id, then exit.",
+    )
     args = parser.parse_args()
+
+    if args.dedupe:
+        if not Path(args.output).exists():
+            sys.stderr.write(f"Nothing to dedupe: {args.output} does not exist\n")
+            return 0
+        existing = read_jsonl(args.output)
+        deduped = dedupe_rows(existing, ROW_KEY)
+        write_jsonl(args.output, deduped)
+        sys.stderr.write(
+            f"Deduped {args.output}: {len(existing)} -> {len(deduped)} row(s)\n"
+        )
+        return 0
 
     template_text = Path(args.prompt_template).read_text()
     template_vars = get_template_vars(template_text)
@@ -174,7 +211,7 @@ def main() -> int:
         if not getattr(args, name):
             raise ValueError(f"--{name.replace('_', '-')} is required when --send is set.")
 
-    done_keys = load_done_keys(args.output, ROW_KEY)
+    done_keys = load_done_keys(args.output, ROW_KEY, predicate=is_successful_verdict)
     todo = pending_rows(rows, done_keys, ROW_KEY)
     skipped = len(rows) - len(todo)
     if skipped:
