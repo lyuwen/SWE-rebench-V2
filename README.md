@@ -139,6 +139,74 @@ python3 scripts/annotate_test_coverage.py \
 Note: `--send` never truncates the output file. To force a clean re-annotation
 from scratch, delete the output file first.
 
+### Per-test F2P coverage (partially_covered rows)
+
+For rows judged `partially_covered`, a second stage identifies which individual
+FAIL_TO_PASS tests the `problem_statement` covers, so the F2P set can be filtered
+down to the solvable subset. It consumes the `test_coverage` output above,
+processes only the `partially_covered` rows, and in one call per row asks the
+model to return the covered test-id subset.
+
+```bash
+# Render-only (inspect prompts):
+python3 scripts/annotate_f2p_coverage.py \
+  --input SWE-rebench-V2-python-annotated-test-coverage.jsonl \
+  --output SWE-rebench-V2-python-annotated-f2p-coverage.jsonl \
+  --n-limit 5
+
+# Send to an OpenAI-compatible API:
+python3 scripts/annotate_f2p_coverage.py \
+  --input SWE-rebench-V2-python-annotated-test-coverage.jsonl \
+  --output SWE-rebench-V2-python-annotated-f2p-coverage.jsonl \
+  --send --model <model> --api-base <url> --api-key <key> \
+  --max-workers 50
+
+# Re-annotate low-confidence rows once and keep the better result:
+python3 scripts/annotate_f2p_coverage.py \
+  --input SWE-rebench-V2-python-annotated-test-coverage.jsonl \
+  --output SWE-rebench-V2-python-annotated-f2p-coverage.jsonl \
+  --send --model <model> --api-base <url> --api-key <key> \
+  --max-workers 50 --rerun-below 0.7
+```
+
+Each output row gains an `f2p_coverage` object:
+`{ "covered_fail_to_pass": [<subset of FAIL_TO_PASS ids>], "reasoning": ..., "confidence": ..., "error": null }`.
+The original `FAIL_TO_PASS` list is left untouched — the covered subset is a
+non-destructive annotation; apply the filter downstream when you choose. Ids
+returned by the model that are not in the row's `FAIL_TO_PASS` are dropped, and
+the subset preserves the original F2P ordering. Incremental write, resume, and
+`--dedupe` behave exactly as for `annotate_test_coverage.py`.
+
+Because this prompt asks for a potentially long id list, malformed/unparsable
+responses are retried in-process before a verdict is recorded. `--attempts`
+(default 3) controls how many times each row is re-requested on an empty,
+unparsable, or failed response; the first successful verdict wins, and the last
+error is recorded only once attempts are exhausted. Cross-run resume still
+retries any rows left with an `error`.
+
+Multi-test judgments where the `problem_statement` covers some tests but not
+others are genuinely harder, and the model reports lower `confidence` on them.
+`--rerun-below <threshold>` re-annotates such a row one extra time when its
+confidence is below the threshold and keeps the higher-confidence verdict (an
+error verdict never displaces a successful one; ties keep the first). This is a
+best-effort tie-break, not ground truth — there is no gold label to converge
+toward, so treat low confidence primarily as a review signal.
+
+### Apply the F2P coverage filter
+
+Once rows carry `f2p_coverage`, produce the filtered dataset:
+
+```bash
+python3 scripts/apply_f2p_coverage.py \
+  --input SWE-rebench-V2-python-annotated-f2p-coverage.jsonl \
+  --output SWE-rebench-V2-python-f2p-covered.jsonl
+```
+
+This keeps only rows whose `f2p_coverage.covered_fail_to_pass` is a non-empty
+list (error verdicts and empty subsets are dropped). For each kept row the
+original F2P set is preserved under `ORIGINAL_FAIL_TO_PASS` and `FAIL_TO_PASS`
+is narrowed to the covered subset; all other fields are left untouched.
+
 ## Build base Docker images
 
 Use the prebuilt Dockerfiles under `base_dockerfiles/`:

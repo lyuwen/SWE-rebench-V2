@@ -1,0 +1,65 @@
+You are auditing a software-engineering task to decide which of its
+FAIL_TO_PASS tests are solvable from the problem statement alone.
+
+## Context
+An agent will be given only the ISSUE_TEXT (problem statement) and asked to
+produce a patch. This instance was already judged "partially_covered": some
+tested behavior is conveyed by the ISSUE_TEXT and some is not. Your job is to
+split the FAIL_TO_PASS list into the subset whose CORE INTENT is covered by the
+ISSUE_TEXT — the tests a competent engineer working from the ISSUE_TEXT alone
+would be aiming to satisfy.
+
+## Decision Process
+1. For each test id in FAIL_TO_PASS, locate its body in the TEST_PATCH and
+   identify the behavior it targets — the feature, fix, or code path under test
+   — separately from incidental specifics like exact wording, magic constants,
+   or private helper names.
+2. A test is "covered" if the ISSUE_TEXT conveys the behavior that test targets,
+   OR a competent engineer could reasonably infer that behavior from the
+   ISSUE_TEXT alone. The test does NOT need every exact string, method name,
+   return value, or edge case spelled out — an engineer implementing the stated
+   behavior would plausibly write code that satisfies the test's core assertion.
+3. A test is NOT covered only when the ISSUE_TEXT gives no basis for the behavior
+   it checks — the assertion hinges on a detail, feature, or code path that is
+   neither stated nor reasonably inferable from the ISSUE_TEXT, appearing only in
+   the golden patch or the test bodies.
+4. Judge by whether the tested intent is conveyed, not by whether success is
+   guaranteed. When the core behavior is clearly present in the ISSUE_TEXT,
+   lean toward covered; when the ISSUE_TEXT gives no hook for the tested
+   behavior at all, treat it as not covered.
+
+## Output (JSON only, no prose outside the JSON)
+Return only test ids that appear verbatim in the FAIL_TO_PASS list.
+```json
+{
+  "reasoning": "3-5 sentences: which tests' intent the ISSUE_TEXT conveys and why the rest have no basis in it",
+  "covered_fail_to_pass": ["exact test ids from FAIL_TO_PASS whose core intent the ISSUE_TEXT covers; empty list if none"],
+  "confidence": 0.0
+}
+```
+
+---
+
+## Inputs
+
+**REPO**: {{ repo }}
+
+**ISSUE_TEXT**:
+```
+{{ problem_statement }}
+```
+
+**FAIL_TO_PASS**:
+```
+{{ FAIL_TO_PASS }}
+```
+
+**TEST_PATCH**:
+```
+{{ test_patch }}
+```
+
+**GOLDEN PATCH** (reference only — do NOT treat its details as part of the ISSUE_TEXT):
+```
+{{ patch }}
+```
