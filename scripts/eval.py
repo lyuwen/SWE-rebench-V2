@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
+import unidiff
 
 # Timing patterns that some test runners embed in test names.
 # These are stripped from both actual (by log parsers) and expected names (below)
@@ -39,9 +40,61 @@ from agent import log_parsers
 HF_ROWS_ENDPOINT = "https://datasets-server.huggingface.co/rows"
 LOGS_DIR = Path("logs")
 
+from unidiff import PatchSet
+
+
+def normalize_path(path: str) -> str | None:
+    if path == "/dev/null":
+        return None
+    return path.removeprefix("a/").removeprefix("b/")
+
+
+def get_patch_files(patch: str) -> set[str]:
+    files = set()
+
+    for f in PatchSet(patch):
+        for path in (f.source_file, f.target_file):
+            if path := normalize_path(path):
+                files.add(path)
+
+    return files
+
+
+def strip_test_files(
+    fix_patch: str,
+    test_patch: str,
+) -> tuple[str, list[str]]:
+    test_files = get_patch_files(test_patch)
+
+    kept = []
+    stripped = []
+
+    for f in PatchSet(fix_patch):
+        touched = {
+            path
+            for path in (
+                normalize_path(f.source_file),
+                normalize_path(f.target_file),
+            )
+            if path
+        }
+
+        overlap = touched & test_files
+
+        if overlap:
+            stripped.extend(overlap)
+        else:
+            kept.append(str(f))
+
+    return "".join(kept), sorted(set(stripped))
+
 
 def load_specs(json_path: Path) -> list[dict]:
-    data = json.loads(json_path.read_text(encoding="utf-8"))
+    text = json_path.read_text(encoding="utf-8")
+    if json_path.suffix == ".jsonl":
+        data = [json.loads(line) for line in text.splitlines() if line.strip()]
+    else:
+        data = json.loads(text)
     if not isinstance(data, list):
         raise ValueError("JSON root must be a list of tasks.")
     for spec in data:
@@ -230,7 +283,13 @@ def evaluate_instance(
 
     with tempfile.TemporaryDirectory(prefix="eval_patches_") as tmp:
         patch_dir = Path(tmp)
-        write_patch(patch_dir, "patch.diff", patch)
+        clean_patch, stripped_files = strip_test_files(
+            fix_patch=patch,
+            test_patch=test_patch,
+        )
+        print(f"Stripped files: {stripped_files}")
+        write_patch(patch_dir, "patch.diff", clean_patch)
+        # write_patch(patch_dir, "patch.diff", patch)
         write_patch(patch_dir, "test_patch.diff", test_patch)
         exit_code, output = run_in_container(
             image=image,
@@ -349,7 +408,8 @@ def evaluate_task(
     except Exception as exc:
         return {"instance_id": instance_id, "error": str(exc)}
     finally:
-        if from_hf and image:
+        # if from_hf and image:
+        if image:
             remove_image(image)
 
 
