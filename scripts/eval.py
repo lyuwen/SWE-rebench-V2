@@ -5,6 +5,7 @@ import json
 import re
 import subprocess
 import sys
+import os
 import tempfile
 from pathlib import Path
 from urllib.parse import urlencode
@@ -21,6 +22,8 @@ _TIMING_NORMALIZE_RES = [
     re.compile(r"\s+in\s+\d+(?:\.\d+)?\s+(?:msec|sec)\b", re.IGNORECASE),
     # Parenthesised duration: " (1.234s)" or " (123ms)"
     re.compile(r"\s*\(\s*\d+(?:\.\d+)?\s*(?:ms|s)\s*\)\s*$", re.IGNORECASE),
+    # Maizzle-style embedded: "Compiled in 0.065s [...]" or "Re-built 2 templates in 0.84s"
+    re.compile(r"\bin\s+\d+(?:\.\d+)?s\b", re.IGNORECASE),
 ]
 
 
@@ -38,7 +41,7 @@ sys.path.insert(0, str(LIB_DIR))
 from agent import log_parsers
 
 HF_ROWS_ENDPOINT = "https://datasets-server.huggingface.co/rows"
-LOGS_DIR = Path("logs")
+LOGS_DIR = Path(os.getenv("LOG_DIR", "logs"))
 
 from unidiff import PatchSet
 
@@ -228,7 +231,6 @@ def run_in_container(
         "docker",
         "run",
         "--rm",
-        "--network", "host",
         "-e", "_JAVA_OPTIONS=-Djava.net.preferIPv6Addresses=false",
         "-v",
         f"{patch_dir}:/patches:ro",
@@ -317,10 +319,16 @@ def evaluate_instance(
         for n in spec.get("PASS_TO_PASS", []) + spec.get("FAIL_TO_PASS", [])
     )
 
+    # Coverage semantics: the golden patch is correct as long as every expected
+    # test (PASS_TO_PASS + FAIL_TO_PASS) is observed passing. Extra tests passing
+    # (e.g. new cases added by the fix, or unrelated suite tests) don't count as a
+    # mismatch, so this is a subset check rather than strict list equality.
+    passed_match = set(expected_passed).issubset(set(passed))
+
     result = {
         "instance_id": instance_id,
         "exit_code": exit_code,
-        "passed_match": passed == expected_passed,
+        "passed_match": passed_match,
         "pass_to_pass_expected": sorted(spec.get("PASS_TO_PASS", [])),
         "fail_to_pass_expected": sorted(spec.get("FAIL_TO_PASS", [])),
         "passed_expected": expected_passed,
